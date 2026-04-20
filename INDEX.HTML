@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dead Zone: Horror Shooter</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Courier New', Courier, monospace; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        #crosshair { 
+            position: absolute; top: 50%; left: 50%; 
+            width: 20px; height: 20px; border: 2px solid rgba(255,0,0,0.5);
+            border-radius: 50%; transform: translate(-50%, -50%);
+        }
+        #hud { position: absolute; bottom: 20px; left: 20px; color: #ff0000; font-size: 24px; text-shadow: 2px 2px #000; }
+        #instructions {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: white; text-align: center; pointer-events: auto; background: rgba(0,0,0,0.8); padding: 20px;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="instructions">
+        <h1>DEAD ZONE</h1>
+        <p>KLIK UNTUK BERMAIN</p>
+        <p>(W,A,S,D = Jalan | Mouse = Arahkan & Tembak)</p>
+    </div>
+
+    <div id="ui-layer">
+        <div id="crosshair"></div>
+        <div id="hud">AMMO: 30 / HP: 100</div>
+    </div>
+
+    <script type="importmap">
+        { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+
+        let scene, camera, renderer, flashLight;
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+        let prevTime = performance.now();
+        const velocity = new THREE.Vector3();
+        const direction = new THREE.Vector3();
+
+        init();
+        animate();
+
+        function init() {
+            // 1. Scene & Camera
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x050505);
+            scene.fog = new THREE.Fog(0x050505, 0, 50);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.y = 1.6; // Tinggi mata manusia
+
+            // 2. Pencahayaan (Flashlight effect)
+            flashLight = new THREE.SpotLight(0xffffff, 5, 40, Math.PI / 6, 0.5);
+            camera.add(flashLight);
+            camera.add(flashLight.target);
+            flashLight.target.position.z = -1;
+            scene.add(camera);
+
+            // 3. Lingkungan (Lantai & Dinding Sederhana)
+            const floorGeo = new THREE.PlaneGeometry(100, 100);
+            const floorMat = new THREE.MeshPhongMaterial({ color: 0x222222 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            // Tambahkan kotak sebagai "Zombie" atau rintangan
+            for(let i=0; i<10; i++) {
+                const boxGeo = new THREE.BoxGeometry(1, 2, 1);
+                const boxMat = new THREE.MeshPhongMaterial({ color: 0x550000 });
+                const zombie = new THREE.Mesh(boxGeo, boxMat);
+                zombie.position.set(Math.random()*20-10, 1, Math.random()*20-10);
+                scene.add(zombie);
+            }
+
+            // 4. Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            // 5. Controls & Events
+            const instructions = document.getElementById('instructions');
+            instructions.addEventListener('click', () => {
+                document.body.requestPointerLock();
+            });
+
+            document.addEventListener('pointerlockchange', () => {
+                instructions.style.display = document.pointerLockElement === document.body ? 'none' : 'block';
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (document.pointerLockElement === document.body) {
+                    camera.rotation.y -= e.movementX * 0.002;
+                    camera.rotation.x -= e.movementY * 0.002;
+                    camera.rotation.x = Math.max(-Math.PI/2, Math.min(Math.PI/2, camera.rotation.x));
+                }
+            });
+
+            // Input Keyboard
+            const onKeyDown = (e) => {
+                switch(e.code) { case 'KeyW': moveForward = true; break; case 'KeyS': moveBackward = true; break; case 'KeyA': moveLeft = true; break; case 'KeyD': moveRight = true; break; }
+            };
+            const onKeyUp = (e) => {
+                switch(e.code) { case 'KeyW': moveForward = false; break; case 'KeyS': moveBackward = false; break; case 'KeyA': moveLeft = false; break; case 'KeyD': moveRight = false; break; }
+            };
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+
+            // Menembak
+            document.addEventListener('mousedown', () => {
+                if(document.pointerLockElement === document.body) {
+                    flashLight.intensity = 20; // Efek muzzle flash
+                    setTimeout(() => flashLight.intensity = 5, 50);
+                    console.log("Dor!");
+                }
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = performance.now();
+            const delta = (time - prevTime) / 1000;
+
+            if (document.pointerLockElement === document.body) {
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+
+                if (moveForward || moveBackward) velocity.z -= direction.z * 100.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 100.0 * delta;
+
+                camera.translateX(-velocity.x * delta);
+                camera.translateZ(velocity.z * delta);
+                camera.position.y = 1.6; 
+            }
+
+            prevTime = time;
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
